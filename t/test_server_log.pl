@@ -127,6 +127,28 @@ like(server_log_filemin_path_urlencode('/foo bar'), qr/%20/,
     'filemin path urlencode spaces');
 
 {
+    my $ts3 = tempdir(CLEANUP => 1);
+    my $logs = "$ts3/serverfiles/logs";
+    system('mkdir', '-p', $logs, "$ts3/log/console") == 0 or die "mkdir ts3: $!";
+    open(my $cf, '>', "$ts3/log/console/ts3server-console.log") or die $!;
+    print {$cf} "CRITICAL unable to initialize database\n";
+    close($cf);
+    open(my $sf, '>', "$logs/ts3server_boot.log") or die $!;
+    print {$sf} "TS3_BOOT\n";
+    close($sf);
+    my @cands = server_log_candidates(
+        server_dir  => $ts3,
+        script_name => 'ts3server',
+        source      => 'lgsm',
+        minecraft   => 0,
+    );
+    ok(grep { $_ eq "$ts3/log/console/ts3server-console.log" } @cands,
+        'TS3 candidates include LGSM console log');
+    ok(grep { $_ eq "$logs/ts3server_boot.log" } @cands,
+        'TS3 candidates include newest serverfiles/logs file');
+}
+
+{
     require "$Bin/../src/lib/live_log.pl";
     require "$Bin/../src/lib/module_config.pl";
 

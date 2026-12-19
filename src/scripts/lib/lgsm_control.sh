@@ -14,6 +14,10 @@ if ! declare -F lgsm_tmux_is_online >/dev/null 2>&1; then
     # shellcheck source=lgsm_online.sh
     . "$_lgsm_control_lib_dir/lgsm_online.sh"
 fi
+if ! declare -F ts3_sync_voice_port >/dev/null 2>&1; then
+    # shellcheck source=ts3_ports.sh
+    . "$_lgsm_control_lib_dir/ts3_ports.sh"
+fi
 
 # Resolve tmux socket + session for an LGSM instance. Sets:
 #   LGSM_TMUX_SOCK  LGSM_TMUX_SESS
@@ -430,6 +434,31 @@ lgsm_stop_reliable() {
     fi
     echo "Stopped"
     return 0
+}
+
+# Last CRITICAL/ERROR line from the LGSM console log, if the process already died.
+lgsm_console_fatal_line() {
+    local server_dir="$1" script_name="$2"
+    local f line=""
+    script_name="${script_name//[^a-zA-Z0-9_-]/}"
+    [[ -n "$script_name" && -d "$server_dir" ]] || return 1
+    for f in \
+        "$server_dir/log/console/${script_name}-console.log" \
+        "$server_dir/serverfiles/logs/${script_name}.log"
+    do
+        [[ -f "$f" ]] || continue
+        line=$(grep -E 'CRITICAL|unable to initialize|Could not connect' "$f" 2>/dev/null | tail -n 1 || true)
+        [[ -n "$line" ]] && { printf '%s\n' "$line"; return 0; }
+    done
+    local newest=""
+    if [[ -d "$server_dir/serverfiles/logs" ]]; then
+        newest=$(ls -1t "$server_dir/serverfiles/logs"/*.log 2>/dev/null | head -n 1 || true)
+    fi
+    if [[ -n "$newest" && -f "$newest" ]]; then
+        line=$(grep -E 'CRITICAL|unable to initialize|Could not connect' "$newest" 2>/dev/null | tail -n 1 || true)
+        [[ -n "$line" ]] && { printf '%s\n' "$line"; return 0; }
+    fi
+    return 1
 }
 
 # True if LGSM reports the process/session as started (tmux or short status CLI).
@@ -898,6 +927,15 @@ lgsm_start_reliable() {
     local unix_user="${WEBCORE_UNIX_USER:-$(id -un 2>/dev/null || true)}"
     local ready_secs regex
 
+    # TS3 keeps the live voice port in sqlite after first boot. Apply the
+    # saved ini value before the process binds, including restart-after-stop.
+    if [[ "$script_name" == "ts3server" || "$script_name" == "ts3" ]]; then
+        if ! ts3_sync_voice_port "$server_dir"; then
+            echo "ERROR: TS3 voice port sync failed" >&2
+            return 1
+        fi
+    fi
+
     if lgsm_is_minecraft_instance "$server_dir" "$script_name"; then
         lgsm_start_minecraft "$server_dir" "$script_name"
         return $?
@@ -957,6 +995,16 @@ lgsm_start_reliable() {
     lgsm_run_timeout "$wait_secs" bash -c "cd \"\$1\" && \"./\$2\" start" bash "$server_dir" "$script_name" || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         echo "LGSM start exited $rc (may be timeout after spawn) — verifying"
+        # Immediate process death (bad DB config, missing libs) will never come
+        # online. Surface the game log and fail instead of 30 heavy status probes.
+        if ! lgsm_tmux_is_online "$server_dir" "$script_name"; then
+            local fatal=""
+            fatal=$(lgsm_console_fatal_line "$server_dir" "$script_name" || true)
+            if [[ -n "$fatal" ]]; then
+                echo "ERROR: $fatal" >&2
+                return 1
+            fi
+        fi
     fi
 
     local i

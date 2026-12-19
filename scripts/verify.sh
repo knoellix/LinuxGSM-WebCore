@@ -107,6 +107,9 @@ critical_tests=(
   "t/test_auto_update_restart.sh"
   "t/test_schedule_restart.sh"
   "t/test_job_log.sh"
+  "t/test_setup_lgsm_skip.sh"
+  "t/test_firewall_port_defs.pl"
+  "t/test_ts3_ports.sh"
   "t/test_mc_mod_install_meta.sh"
   "t/test_user_native_workers.pl"
 )

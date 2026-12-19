@@ -342,7 +342,8 @@ subtest 'user_worker_launch_cmd' => sub {
         args        => [ '/home/gs_foo/jobs/abc', 'gs_foo', '/home/gs_foo/srv' ],
         env         => { WEBCORE_JOB_DIR => '/home/gs_foo/jobs/abc' },
     );
-    like($cmd, qr/^setsid nohup su -s \/bin\/bash -c '/, 'starts with su privilege drop');
+    like($cmd, qr/^loginctl enable-linger 'gs_foo' >\/dev\/null 2>&1 \|\| true; setsid nohup su -s \/bin\/bash -c '/,
+        'enables linger then drops privileges via su');
     like($cmd, qr/ &$/, 'backgrounded');
     like($cmd, qr/MODULE_ROOT=/, 'passes MODULE_ROOT');
     like($cmd, qr/WEBCORE_JOB_DIR=/, 'passes extra env');

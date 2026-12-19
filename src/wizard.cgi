@@ -222,7 +222,7 @@ if ($ENV{REQUEST_METHOD} eq 'POST') {
             if ($psrc && $ppid ne '') {
                 # Run the one-time ROOT dependency bootstrap first; the pack is
                 # stashed and auto-starts once deps are ready (then=modpack).
-                &redirect("manage.cgi?instance_id=" . &urlize($instance_id)
+                &redirect("manage.cgi?instance_id=" . &urlize($instance_id, 1)
                     . "&action=provision_deps&then=modpack&xnavigation=1"
                     . "&pack_adopt=1"
                     . "&pack_source=" . &urlize($psrc)
@@ -236,7 +236,7 @@ if ($ENV{REQUEST_METHOD} eq 'POST') {
 
         # Standard flow: install system dependencies once (root), then land on
         # the instance setup page for the user-native install steps.
-        &redirect("manage.cgi?instance_id=" . &urlize($instance_id)
+        &redirect("manage.cgi?instance_id=" . &urlize($instance_id, 1)
             . "&action=provision_deps&xnavigation=1");
         exit;
     }

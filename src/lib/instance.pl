@@ -341,7 +341,9 @@ sub get_instance {
     if ($reg_source eq 'steamcmd') {
         $status = _detect_status_steamcmd($script_dir);
     } else {
-        $status = _detect_status($script_dir, $user, $script_name);
+        # Light = tmux/PID only. Full `./script details` forks npm/curl and, when
+        # the session is down, every Manage poll would spawn another details tree.
+        $status = _detect_status($script_dir, $user, $script_name, light => 1);
     }
     my $port    = $cfg{port} // 0;
     $port       = _read_port_from_game_config($script_dir, \%cfg) unless $port;
@@ -640,11 +642,21 @@ sub _detect_status_lgsm_cmd {
     $script_name =~ s/[^a-zA-Z0-9_-]//g;
     return '' unless $script_name ne '' && -x "$server_dir/$script_name";
     my $out;
+    (my $safe_dir = $server_dir) =~ s/'/'\\''/g;
+    # timeout(1) kills the LGSM child tree. Perl alarm() only aborted the wait
+    # and left `./script details` running, so polls piled up hung processes.
+    my @cmd = ('su', '-s', '/bin/bash', '-c',
+        "cd '$safe_dir' && ./'$script_name' $cmd", $user);
+    if (-x '/usr/bin/timeout' || -x '/bin/timeout') {
+        @cmd = ('timeout', '-k', '2', '15', @cmd);
+    }
     eval {
         local $SIG{ALRM} = sub { die "timeout\n" };
-        alarm(15);
-        (my $safe_dir = $server_dir) =~ s/'/'\\''/g;
-        $out = `su -s /bin/bash -c "cd '$safe_dir' && ./'$script_name' $cmd" $user 2>/dev/null`;
+        alarm(20);
+        open(my $fh, '-|', @cmd) or die "spawn failed\n";
+        local $/;
+        $out = <$fh>;
+        close($fh);
         alarm(0);
     };
     alarm(0);

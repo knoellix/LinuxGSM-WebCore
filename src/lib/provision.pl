@@ -11,6 +11,25 @@ sub _shell_sq {
     return "'$value'";
 }
 
+# nologin game users have no lasting PAM session. Without linger, systemd
+# tears down the user manager after the start job and TeamSpeak then dies
+# with "failed to register local accounting service".
+sub enable_unix_user_linger {
+    my ($user) = @_;
+    $user //= '';
+    return 0 unless $user =~ /^[a-z][a-z0-9_-]{0,30}$/;
+    &system_logged("loginctl enable-linger $user >/dev/null 2>&1 || true");
+    return 1;
+}
+
+sub disable_unix_user_linger {
+    my ($user) = @_;
+    $user //= '';
+    return 0 unless $user =~ /^[a-z][a-z0-9_-]{0,30}$/;
+    &system_logged("loginctl disable-linger $user >/dev/null 2>&1 || true");
+    return 1;
+}
+
 sub _has_registered_instances_for_user {
     my ($user) = @_;
     return 1 unless defined &list_instances;
@@ -62,6 +81,7 @@ sub provision_server {
             err => ($text{'provision_useradd_failed'} // "useradd failed for $user"),
         };
     }
+    &enable_unix_user_linger($user);
 
     my $script_path = "$module_root/../scripts/install_lgsm.sh";
     my $rc = &system_logged("su -s /bin/bash -c 'bash $script_path $game' \Q$user\E");
@@ -165,6 +185,7 @@ sub decommission_unix_user {
         }
     }
 
+    &disable_unix_user_linger($safe);
     push @log, "userdel -r -f $safe";
     my $rc = &system_logged("userdel -r -f $safe >/dev/null 2>&1");
     push @log, "userdel rc=$rc";
@@ -211,6 +232,7 @@ sub provision_fast {
     }
 
     my @pw = getpwnam($user) or die "User $user not found after creation\n";
+    &enable_unix_user_linger($user);
     my ($uid, $gid, $home) = @pw[2, 3, 7];
     my $server_dir = "$home/$servername";
     my $stale_reuse = 0;

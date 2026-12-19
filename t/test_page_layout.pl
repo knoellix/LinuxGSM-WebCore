@@ -245,4 +245,20 @@ subtest 'manage active job notice: one banner, ASCII separator' => sub {
     );
 };
 
+subtest 'setup phase list uses ASCII separator' => sub {
+    my $text = $page{'manage'};
+    like($text, qr/sub _manage_reconcile_lgsm_setup_status/,
+        'non-MC setup status heal helper present');
+    unlike(
+        $text,
+        qr/html_escape\(\$text\{'setup_step_[^']+'\}\)\s*\.\s*"\s*—\s*"/,
+        'setup step list must not use UTF-8 em-dash'
+    );
+    like(
+        $text,
+        qr/html_escape\(\$text\{'setup_step_lgsm'\}\)\s*\.\s*" - "/,
+        'setup step list uses ASCII " - " separator'
+    );
+};
+
 done_testing();

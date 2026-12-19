@@ -429,7 +429,11 @@ sub user_worker_launch_cmd {
     $inner .= ' ' . join(' ', map { _job_shq($_) } @args) if @args;
 
     (my $inner_q = $inner) =~ s/'/'\\''/g;
-    return "setsid nohup su -s /bin/bash -c '$inner_q' " . _job_shq($unix_user) . ' &';
+    # Root-side linger heal: existing nologin users otherwise lose the
+    # systemd user manager as soon as the dispatch session ends.
+    return "loginctl enable-linger " . _job_shq($unix_user)
+        . " >/dev/null 2>&1 || true; setsid nohup su -s /bin/bash -c '$inner_q' "
+        . _job_shq($unix_user) . ' &';
 }
 
 # Mark job failed when worker could not be launched from CGI.

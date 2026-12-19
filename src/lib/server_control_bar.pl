@@ -52,15 +52,14 @@ sub server_control_bar_inline_btn {
 }
 
 # True when the client asked for JSON (soft Start/Stop) instead of a full redirect.
+# Only the explicit async=1 field counts. Authentic Theme loads module pages and
+# posts forms via jQuery XHR and always sets X-Requested-With: XMLHttpRequest —
+# treating that as soft-async returned raw job_live JSON (lost theme) for wizard
+# provision_deps and setup_lgsm.
 sub server_control_async_requested {
     my ($in_ref) = @_;
     $in_ref = \%main::in unless ref($in_ref) eq 'HASH';
-    return 1 if (($in_ref->{'async'} // '') eq '1');
-    my $accept = $ENV{'HTTP_ACCEPT'} // '';
-    return 1 if $accept =~ m{application/json}i;
-    my $xrw = $ENV{'HTTP_X_REQUESTED_WITH'} // '';
-    return 1 if lc($xrw) eq 'fetch' || lc($xrw) eq 'xmlhttprequest';
-    return 0;
+    return (($in_ref->{'async'} // '') eq '1') ? 1 : 0;
 }
 
 # Emit JSON payload and exit ( forego Webmin HTML error pages for soft actions).

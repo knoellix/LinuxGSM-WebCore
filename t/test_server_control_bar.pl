@@ -74,11 +74,20 @@ subtest 'async request detection' => sub {
     local %main::in = (async => '1');
     ok(server_control_async_requested(\%main::in), 'async=1');
     local %main::in = ();
+    ok(!server_control_async_requested({}), 'no async field');
     local $ENV{HTTP_ACCEPT} = 'application/json';
-    ok(server_control_async_requested({}), 'Accept application/json');
+    ok(!server_control_async_requested({}),
+        'Accept application/json alone is not soft-async');
     local $ENV{HTTP_ACCEPT} = 'text/html';
     local $ENV{HTTP_X_REQUESTED_WITH} = 'fetch';
-    ok(server_control_async_requested({}), 'X-Requested-With fetch');
+    ok(!server_control_async_requested({}),
+        'X-Requested-With fetch alone is not soft-async');
+    local $ENV{HTTP_X_REQUESTED_WITH} = 'XMLHttpRequest';
+    ok(!server_control_async_requested({}),
+        'Authentic Theme XMLHttpRequest is not soft-async');
+    local %main::in = (async => '1');
+    ok(server_control_async_requested(\%main::in),
+        'async=1 still works with Authentic XHR headers');
 };
 
 subtest 'form scalar + async error trap helpers' => sub {

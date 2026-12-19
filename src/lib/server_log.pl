@@ -23,6 +23,14 @@ sub server_log_candidates {
         push @raw, server_log_minecraft_paths($server_dir);
     }
 
+    if (defined &get_game_live_log_path && $script_name ne '') {
+        my $rel_live = &get_game_live_log_path($script_name) // '';
+        if ($rel_live ne '') {
+            (my $abs_live = "$server_dir/$rel_live") =~ s{//+}{/}g;
+            push @raw, $abs_live;
+        }
+    }
+
     if ($source eq 'steamcmd') {
         my $rel_live = '';
         if (defined &get_game_live_log_path && $script_name ne '') {
@@ -58,6 +66,21 @@ sub server_log_candidates {
             "$server_dir/log/console/${script_name}-console.log",
             "$server_dir/log/script/${script_name}.log",
             "$server_dir/log/${script_name}.log";
+    }
+
+    # TeamSpeak and similar titles write dated logs under serverfiles/logs.
+    # Do not treat that directory as Minecraft — only pick the newest plain log.
+    if (!$minecraft) {
+        my $logs_dir = "$server_dir/serverfiles/logs";
+        if (-d $logs_dir && opendir(my $dh, $logs_dir)) {
+            my @logs = grep { /\.log$/i && !/\.gz$/i } readdir($dh);
+            closedir($dh);
+            if (@logs) {
+                my @sorted = sort { (stat("$logs_dir/$b"))[9] <=> (stat("$logs_dir/$a"))[9] }
+                             map  { "$logs_dir/$_" } @logs;
+                push @raw, $sorted[0];
+            }
+        }
     }
 
     my %seen;

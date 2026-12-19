@@ -255,6 +255,20 @@ sub _manage_reconcile_mc_instance_status {
     return $inst;
 }
 
+# Non-MC: if LGSM script is already on disk, do not keep offering "LGSM einrichten"
+# (that re-runs linuxgsm.sh and can install ts3server-2 beside ts3server).
+sub _manage_reconcile_lgsm_setup_status {
+    my ($inst, $instance_id) = @_;
+    my ($profile) = _manage_read_mc_profile($inst);
+    return $inst if ref($profile) eq 'HASH';
+    my $istatus = $inst->{'instance_status'} // 'installed';
+    return $inst unless $istatus eq 'fresh';
+    return $inst unless _manage_lgsm_script_ready($inst);
+    &set_instance_status($instance_id, 'lgsm_ready');
+    $inst->{'instance_status'} = 'lgsm_ready';
+    return $inst;
+}
+
 sub _manage_next_status_for_action {
     return &job_next_instance_status($_[0]);
 }
@@ -471,15 +485,25 @@ sub _log_monitor_cron_failure {
 }
 
 sub _collect_instance_ports {
-    my ($script_name, $cfg_ref) = @_;
+    my ($script_name, $cfg_ref, $server_dir, $unix_user) = @_;
+    $cfg_ref = {} unless ref($cfg_ref) eq 'HASH';
     my @out;
-    my @fields = &get_game_fields($script_name);
-    my $lang   = $current_lang // 'en';
-    for my $f (@fields) {
-        my $type = $f->{'type'} // '';
-        next unless $type eq 'port';
-        my $key = $f->{'key'};
-        my $val = $cfg_ref->{$key};
+    my $lang = $current_lang // 'en';
+    my @defs = defined &get_firewall_port_defs ? &get_firewall_port_defs($script_name) : ();
+    my %game_vals;
+    if ($server_dir && grep { ($_->{'source'} // '') eq 'game_config' } @defs) {
+        %game_vals = _manage_read_game_config_ports($script_name, $server_dir, $cfg_ref, $unix_user);
+    }
+    for my $f (@defs) {
+        my $key = $f->{'key'} // '';
+        next unless $key ne '';
+        my $source = $f->{'source'} // 'lgsm';
+        my $val;
+        if ($source eq 'game_config') {
+            $val = $game_vals{$key};
+        } else {
+            $val = $cfg_ref->{$key};
+        }
         if (!defined $val || $val eq '') {
             $val = $f->{'default'};
         }
@@ -487,14 +511,110 @@ sub _collect_instance_ports {
         next unless $port > 0;
         my $label = $lang eq 'de' ? ($f->{'label_de'} // $f->{'label_en'} // $key)
                                   : ($f->{'label_en'} // $f->{'label_de'} // $key);
-        push @out, { key => $key, port => $port, label => $label };
+        my $proto = $f->{'proto'} // 'both';
+        $proto = 'both' unless $proto =~ /^(?:tcp|udp|both)$/;
+        push @out, {
+            key      => $key,
+            port     => $port,
+            label    => $label,
+            proto    => $proto,
+            optional => ($f->{'optional'} ? 1 : 0),
+        };
     }
-    # Legacy fallback for games without `port`-typed fields in games_meta:
-    # use the registry/cfg "port" we already have.
+    # Legacy fallback for games without firewall/port meta.
     if (!@out) {
         my $val = $cfg_ref->{'port'};
         my $port = int($val // 0);
-        push @out, { key => 'port', port => $port, label => $text{'manage_port'} } if $port > 0;
+        push @out, {
+            key => 'port', port => $port, label => $text{'manage_port'},
+            proto => 'both', optional => 0,
+        } if $port > 0;
+    }
+    return \@out;
+}
+
+# Quick-Fix writes LGSM port=; TeamSpeak listens on ts3server.ini /
+# sqlite. Keep the ini voice port in lockstep so the next start binds it.
+sub _manage_sync_ts3_voice_port_ini {
+    my ($script_name, $script_dir, $unix_user, $port) = @_;
+    return 1 unless defined $script_name
+        && ($script_name eq 'ts3server' || $script_name eq 'ts3');
+    $port = int($port // 0);
+    return 1 unless $port > 0 && $port <= 65535;
+    return 1 unless $script_dir && $unix_user;
+    my $ini = "$script_dir/serverfiles/ts3server.ini";
+    return 1 unless -f $ini && defined &read_game_config_raw
+        && defined &update_properties_file;
+    my $raw = &read_game_config_raw($ini);
+    return 1 unless defined $raw && $raw ne '';
+    my $new = &update_properties_file($raw, { default_voice_port => $port });
+    &_write_file_as_user($ini, $new, $unix_user);
+    return 1;
+}
+
+# Read key=value ports from the instance game config (e.g. ts3server.ini).
+sub _manage_read_game_config_ports {
+    my ($script_name, $server_dir, $cfg_ref, $unix_user) = @_;
+    return () unless $server_dir && defined &get_game_config_path;
+    my $hint = &get_game_config_path($script_name);
+    return () unless $hint ne '';
+    my $home = '';
+    if (defined &resolve_game_config_home) {
+        my $user = $unix_user // '';
+        $user = $1 if $user eq '' && $server_dir =~ m{^/home/([^/]+)/};
+        $home = &resolve_game_config_home($user, $server_dir) if $user ne '';
+    }
+    my $path = '';
+    if (defined &resolve_game_server_config_path) {
+        $path = &resolve_game_server_config_path(
+            $server_dir, $script_name, $cfg_ref, $hint,
+            { home => $home, selfname => $script_name });
+    }
+    if ($path ne '' && defined &check_game_config_path) {
+        $path = &check_game_config_path($server_dir, $path, $home) // '';
+    }
+    $path = "$server_dir/$hint" if $path eq '' && $hint !~ m{^/} && $hint !~ /\.\./;
+    return () unless $path ne '' && -f $path && defined &read_game_config_raw;
+    my $raw = &read_game_config_raw($path);
+    return () unless defined $raw && $raw ne '';
+    my ($vals) = &parse_game_config_values($script_name, $path, $raw);
+    return () unless ref($vals) eq 'HASH';
+    return %$vals;
+}
+
+sub _manage_firewall_port_protos {
+    my ($entry) = @_;
+    my $proto = $entry->{'proto'} // 'both';
+    return ('tcp', 'udp') if $proto eq 'both';
+    return ($proto) if $proto eq 'tcp' || $proto eq 'udp';
+    return ('tcp', 'udp');
+}
+
+sub _manage_firewall_entry_open {
+    my ($entry) = @_;
+    for my $proto (_manage_firewall_port_protos($entry)) {
+        return 0 unless &firewall_status($entry->{port}, $proto);
+    }
+    return 1;
+}
+
+# Keep only checkbox values that match a port collected from config.
+sub _manage_selected_firewall_ports {
+    my ($ports) = @_;
+    my $raw = $in{'fw_sel'};
+    my @sel;
+    if (ref($raw) eq 'ARRAY') {
+        @sel = @$raw;
+    } elsif (defined $raw && $raw ne '') {
+        @sel = split(/\0/, $raw);
+    }
+    my %want = map { $_ => 1 } grep { defined && m{^\d+/(?:tcp|udp)$} } @sel;
+    my @out;
+    for my $p (@$ports) {
+        for my $proto (_manage_firewall_port_protos($p)) {
+            my $id = $p->{port} . '/' . $proto;
+            push @out, { %$p, proto => $proto, port => $p->{port} } if $want{$id};
+        }
     }
     return \@out;
 }
@@ -535,12 +655,13 @@ sub _manage_apply_firewall_ports {
     my @failed;
     for my $p (@$ports) {
         my $port = $p->{port};
-        if ($mode eq 'open') {
-            &firewall_open_port($port, 'tcp') or push @failed, "$port/tcp";
-            &firewall_open_port($port, 'udp') or push @failed, "$port/udp";
-        } else {
-            &firewall_close_port($port, 'tcp') or push @failed, "$port/tcp";
-            &firewall_close_port($port, 'udp') or push @failed, "$port/udp";
+        my @protos = _manage_firewall_port_protos($p);
+        for my $proto (@protos) {
+            if ($mode eq 'open') {
+                &firewall_open_port($port, $proto) or push @failed, "$port/$proto";
+            } else {
+                &firewall_close_port($port, $proto) or push @failed, "$port/$proto";
+            }
         }
     }
     if (@failed) {
@@ -1702,6 +1823,7 @@ my $instance_id_raw = defined &server_control_form_scalar
 my $instance_id = &sanitize_input($instance_id_raw);
 my $inst = &get_instance_flexible($instance_id) or &error($text{'err_not_found'});
 $inst = _manage_reconcile_mc_instance_status($inst, $instance_id);
+$inst = _manage_reconcile_lgsm_setup_status($inst, $instance_id);
 my $unix_user = $inst->{'user'};
 my $effective_source = _effective_instance_source($inst);
 my $is_fresh  = ($inst->{'instance_status'} // 'installed') ne 'installed';
@@ -1733,7 +1855,6 @@ if (($in{'action'} // '') eq 'start_log_panel') {
     my $is_mc = ($sd
         && (
             (&is_minecraft_game($sn) ? 1 : 0)
-            || (-d "$sd/serverfiles/logs" ? 1 : 0)
             || (&read_mc_profile($sd) ? 1 : 0)
         )) ? 1 : 0;
     $main::headerprinted = 1;
@@ -1760,18 +1881,16 @@ if ($action_raw ne '' && $action_raw !~ /^(?:poll_job|poll_monitor|poll_runtime|
         &error($text{'err_readonly'} || 'This server is read-only for your account');
     }
 
-    if ($action eq 'fw_open') {
+    if ($action eq 'fw_open' || $action eq 'fw_close') {
         my (undef, $sn_fw, $sd_fw) = _parse_script_info($inst);
+        $sn_fw = _manage_executable_script_name($sd_fw, $sn_fw)
+            if $sd_fw && $sn_fw;
         my %cfg_fw = $sn_fw && $sd_fw ? &_parse_lgsm_config($sd_fw, $sn_fw) : ();
-        my $ports = _collect_instance_ports($sn_fw, \%cfg_fw);
-        &_manage_apply_firewall_ports($ports, 'open');
-        &_manage_redirect_section($instance_id, 'controls');
-    }
-    elsif ($action eq 'fw_close') {
-        my (undef, $sn_fw, $sd_fw) = _parse_script_info($inst);
-        my %cfg_fw = $sn_fw && $sd_fw ? &_parse_lgsm_config($sd_fw, $sn_fw) : ();
-        my $ports = _collect_instance_ports($sn_fw, \%cfg_fw);
-        &_manage_apply_firewall_ports($ports, 'close');
+        my $ports = _collect_instance_ports($sn_fw, \%cfg_fw, $sd_fw, $unix_user);
+        my $selected = _manage_selected_firewall_ports($ports);
+        &error($text{'manage_fw_none_selected'} || 'Keine Ports ausgewählt.')
+            unless @$selected;
+        &_manage_apply_firewall_ports($selected, $action eq 'fw_open' ? 'open' : 'close');
         &_manage_redirect_section($instance_id, 'controls');
     }
     elsif ($action eq 'fix_config') {
@@ -1899,6 +2018,8 @@ if ($action_raw ne '' && $action_raw !~ /^(?:poll_job|poll_monitor|poll_runtime|
 
         &_write_file_as_user($config_file, $cfg_content, $unix_user,
             mkdir => "$script_dir/lgsm/config-lgsm/$script_name");
+        &_manage_sync_ts3_voice_port_ini(
+            $script_name, $script_dir, $unix_user, $form_overrides{'port'});
         &_manage_config_save_ok($instance_id, 'fix', $config_file);
         &_manage_redirect_section($instance_id, 'config');
     }
@@ -2985,8 +3106,7 @@ if (($in{'action'} // '') eq 'poll_monitor') {
     my $source = _effective_instance_source($inst);
     my ($mc_prof) = _manage_read_mc_profile($inst);
     my $is_mc = ($mc_prof ? 1 : 0)
-        || (&is_minecraft_game($script_name) ? 1 : 0)
-        || (-d "$script_dir/serverfiles/logs" ? 1 : 0);
+        || (&is_minecraft_game($script_name) ? 1 : 0);
     my $payload = server_log_monitor_poll_payload(
         server_dir  => $script_dir,
         script_name => $script_name,
@@ -3064,8 +3184,7 @@ if (($in{'action'} // '') eq 'monitor') {
     my $source = _effective_instance_source($inst);
     my ($mc_prof) = _manage_read_mc_profile($inst);
     my $is_mc = ($mc_prof ? 1 : 0)
-        || (&is_minecraft_game($script_name) ? 1 : 0)
-        || (-d "$script_dir/serverfiles/logs" ? 1 : 0);
+        || (&is_minecraft_game($script_name) ? 1 : 0);
 
     &header($text{'manage_monitor_title'}, '');
     print &job_log_view_page_css();
@@ -3148,7 +3267,7 @@ if ($is_fresh) {
         print &ui_form_end();
     } elsif ($istatus eq 'fresh') {
         print "<ol>\n";
-        print "<li>" . &html_escape($text{'setup_step_lgsm'}) . " — "
+        print "<li>" . &html_escape($text{'setup_step_lgsm'}) . " - "
             . &html_escape($text{'setup_step_pending'}) . "</li>\n";
         if ($modded) {
             print "<li>" . &html_escape($text{'setup_step_java'}) . "</li>\n";
@@ -3169,15 +3288,15 @@ if ($is_fresh) {
         print "<ol>\n";
         print "<li>&#x2705; " . &html_escape($text{'setup_step_lgsm'}) . "</li>\n";
         if ($modded) {
-            print "<li>" . &html_escape($text{'setup_step_java'}) . " — "
+            print "<li>" . &html_escape($text{'setup_step_java'}) . " - "
                 . &html_escape($text{'setup_step_next'}) . "</li>\n";
             print "<li>" . &html_escape($text{'setup_step_loader'}) . "</li>\n";
         } elsif ($mc_prof) {
-            print "<li>" . &html_escape($text{'setup_step_java'}) . " — "
+            print "<li>" . &html_escape($text{'setup_step_java'}) . " - "
                 . &html_escape($text{'setup_step_next'}) . "</li>\n";
             print "<li>" . &html_escape($text{'setup_step_install_game'}) . "</li>\n";
         } else {
-            print "<li>" . &html_escape($text{'setup_step_install_game'}) . " — "
+            print "<li>" . &html_escape($text{'setup_step_install_game'}) . " - "
                 . &html_escape($text{'setup_step_next'}) . "</li>\n";
         }
         print "</ol>\n";
@@ -3199,10 +3318,10 @@ if ($is_fresh) {
         print "<li>&#x2705; " . &html_escape($text{'setup_step_lgsm'}) . "</li>\n";
         print "<li>&#x2705; " . &html_escape($text{'setup_step_java'}) . "</li>\n";
         if ($modded) {
-            print "<li>" . &html_escape($text{'setup_step_loader'}) . " — "
+            print "<li>" . &html_escape($text{'setup_step_loader'}) . " - "
                 . &html_escape($text{'setup_step_next'}) . "</li>\n";
         } else {
-            print "<li>" . &html_escape($text{'setup_step_install_game'}) . " — "
+            print "<li>" . &html_escape($text{'setup_step_install_game'}) . " - "
                 . &html_escape($text{'setup_step_next'}) . "</li>\n";
         }
         print "</ol>\n";
@@ -3359,7 +3478,6 @@ if (&server_log_start_log_should_show(\%in, $instance_id)) {
     my $is_mc = ($script_dir_for_cfg
         && (
             (&is_minecraft_game($script_name_for_cfg) ? 1 : 0)
-            || (-d "$script_dir_for_cfg/serverfiles/logs" ? 1 : 0)
             || (&read_mc_profile($script_dir_for_cfg) ? 1 : 0)
         )) ? 1 : 0;
     print &server_log_embed_html(
@@ -3391,12 +3509,12 @@ my $mc_info = $server_dir_info ? &read_mc_profile($server_dir_info) : undef;
 
 # Ports and firewall state up front — the status line needs both, and the
 # firewall section below reuses them instead of probing twice.
-my $info_ports = _collect_instance_ports($script_name_for_cfg, \%cfg);
+my $info_ports = _collect_instance_ports($script_name_for_cfg, \%cfg, $script_dir_for_cfg, $unix_user);
 my $all_open = 1;
 for my $p (@$info_ports) {
-    # Manage opens tcp+udp; both must be present or the badge lies (PZ needs UDP).
-    $all_open = 0 unless &firewall_status($p->{port}, 'tcp')
-        && &firewall_status($p->{port}, 'udp');
+    # Optional ports (TS3 Query/HTTP/…) do not decide the badge.
+    next if $p->{optional};
+    $all_open = 0 unless _manage_firewall_entry_open($p);
 }
 
 # Game fields misplaced in common.cfg — needed for the warning block below.
@@ -3516,19 +3634,19 @@ print &ui_table_end();
             print "<h3>" . &html_escape($text{'setup_incomplete_title'}) . "</h3>\n";
             print "<ol>\n";
             if (grep { $_ eq 'java' } @$pending) {
-                print "<li>" . &html_escape($text{'setup_step_java'}) . " — "
+                print "<li>" . &html_escape($text{'setup_step_java'}) . " - "
                     . &html_escape($text{'setup_step_next'}) . "</li>\n";
             } else {
                 print "<li>&#x2705; " . &html_escape($text{'setup_step_java'}) . "</li>\n";
             }
             if (grep { $_ eq 'loader' } @$pending) {
-                print "<li>" . &html_escape($text{'setup_step_loader'}) . " — "
+                print "<li>" . &html_escape($text{'setup_step_loader'}) . " - "
                     . &html_escape($text{'setup_step_next'}) . "</li>\n";
             } elsif (&mc_loader_is_modded($mc_setup_prof->{'loader'} // '')) {
                 print "<li>&#x2705; " . &html_escape($text{'setup_step_loader'}) . "</li>\n";
             }
             if (grep { $_ eq 'install' } @$pending) {
-                print "<li>" . &html_escape($text{'setup_step_install_game'}) . " — "
+                print "<li>" . &html_escape($text{'setup_step_install_game'}) . " - "
                     . &html_escape($text{'setup_step_next'}) . "</li>\n";
             } elsif (&mc_loader_phase1_ready($mc_setup_prof->{'loader'} // '')) {
                 print "<li>&#x2705; " . &html_escape($text{'setup_step_install_game'}) . "</li>\n";
@@ -3578,29 +3696,47 @@ if (@warnings) {
 print &ui_collapsible_start($text{'manage_section_controls'} || 'Controls',
     id => 'controls', open => 1);
 
-# Firewall section — show open/closed status per port. Use AND semantics:
-# the toggle button reflects "are *all* ports open?" so a single click can re-open
-# a partially closed set.
+# Firewall section — badge is open only when every required port is open.
+# Optional ports (TS3 Query/HTTP/…) stay selectable without flipping the badge.
 my $fw_open = $all_open;
-my $port = $info_ports->[0]{port}; # legacy compat for downstream code paths
-my ($fw_status_icon, $fw_btn_action, $fw_btn_label);
-if ($fw_open) {
-    $fw_status_icon = '&#x2705; ' . &html_escape($text{'manage_fw_ports_open'} || 'offen');
-    $fw_btn_action  = 'fw_close';
-    $fw_btn_label   = $text{'fw_close_btn'};
-} else {
-    $fw_status_icon = '&#x274C; ' . &html_escape($text{'manage_fw_ports_closed'} || 'geschlossen');
-    $fw_btn_action  = 'fw_open';
-    $fw_btn_label   = $text{'fw_open_btn'};
-}
+my $fw_status_icon = $fw_open
+    ? ('&#x2705; ' . &html_escape($text{'manage_fw_ports_open'} || 'offen'))
+    : ('&#x274C; ' . &html_escape($text{'manage_fw_ports_closed'} || 'geschlossen'));
 
-print "<p><b>$text{'manage_fw_status'}:</b> $fw_status_icon &nbsp;";
+my $fw_hint = $text{'manage_fw_save_ports_hint'}
+    || 'Ports zuerst in den Einstellungen speichern. Die Liste kommt aus der gespeicherten Config.';
+print "<p><b>$text{'manage_fw_status'}:</b> $fw_status_icon";
+print " <abbr title=\"" . &html_escape($fw_hint) . "\">?</abbr>";
+print "</p>\n";
+print "<p><small>" . &html_escape($fw_hint) . "</small></p>\n";
 print &ui_form_start("manage.cgi", "post");
 print &ui_hidden("instance_id", $safe_id);
-print &ui_hidden("action", $fw_btn_action);
-print &ui_submit($fw_btn_label, undef, undef, undef, 'btn-default');
+print &ui_hidden("action", "fw_open");
+print &ui_submit($text{'fw_open_btn'} || 'Port öffnen', undef, undef,
+    "title=\"" . &html_escape($fw_hint) . "\" onmousedown=\"this.form.action.value='fw_open'\" onclick=\"this.form.action.value='fw_open'\"",
+    'btn-default');
+print " ";
+print &ui_submit($text{'fw_close_btn'} || 'Port schließen', undef, undef,
+    "title=\"" . &html_escape($fw_hint) . "\" onmousedown=\"this.form.action.value='fw_close'\" onclick=\"this.form.action.value='fw_close'\"",
+    'btn-default');
+print "<div style=\"margin:8px 0 4px 0\">\n";
+for my $p (@$info_ports) {
+    my $open_here = _manage_firewall_entry_open($p) ? 1 : 0;
+    my $checked = (!$p->{optional} || $open_here) ? 1 : 0;
+    for my $proto (_manage_firewall_port_protos($p)) {
+        my $id = $p->{port} . '/' . $proto;
+        my $state = &firewall_status($p->{port}, $proto)
+            ? ($text{'manage_fw_ports_open'} || 'offen')
+            : ($text{'manage_fw_ports_closed'} || 'geschlossen');
+        my $caption = &html_escape($p->{label}) . ' '
+            . &html_escape($p->{port} . '/' . $proto) . ' (' . &html_escape($state) . ')';
+        print &ui_checkbox('fw_sel', $id, $caption, $checked);
+        print "<br>\n";
+    }
+}
+print "</div>\n";
 print &ui_form_end();
-print "</p>\n";
+print "\n";
 if ($effective_source eq 'steamcmd' && $script_name_for_cfg eq 'windrose') {
     print "<p><small>" . &html_escape($text{'manage_fw_windrose_ephemeral_hint'}) . "</small></p>\n";
 }
@@ -4308,7 +4444,10 @@ JS
                     . "</em></p>\n";
             }
         } else {
-            print "<p>" . &html_escape($text{'config_editor_game_notice'}) . "</p>\n";
+            my $game_notice = &get_game_config_notice($script_name_for_cfg, $lang);
+            $game_notice = $text{'config_editor_game_notice'}
+                unless defined $game_notice && $game_notice ne '';
+            print "<p>" . &html_escape($game_notice) . "</p>\n";
         }
         print "<p><label>";
         print "<input type='checkbox' id='raw_mode_cb_game' name='raw_mode' value='1' ";

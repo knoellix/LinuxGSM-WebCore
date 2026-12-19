@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 use strict;
 use warnings;
-use Test::More tests => 9;
+use Test::More tests => 10;
 use FindBin qw($Bin);
 
 chdir "$Bin/.." or die "Cannot chdir to repo root: $!\n";
@@ -66,8 +66,10 @@ my $result = provision_server('mc user', 'mine;craft', 25565);
 ok($result->{'ok'}, 'provision_server returns ok on success');
 is($result->{'user'}, 'mcuser', 'provision_server returns provisioned user');
 is($commands[0], 'useradd -m -s /usr/sbin/nologin mcuser', 'provision_server creates sanitized nologin user');
+like($commands[1], qr/^loginctl enable-linger mcuser\b/,
+    'provision_server enables linger for the nologin game user');
 like(
-    $commands[1],
+    $commands[2],
     qr/^su -s \/bin\/bash -c 'bash \/opt\/webmin\/linuxgsm-webcore\/\.\.\/scripts\/install_lgsm\.sh minecraft' mcuser$/,
     'provision_server runs installer via su as target user'
 );

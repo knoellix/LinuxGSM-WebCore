@@ -237,7 +237,7 @@ if ($job_done) {
     print "<span class=\"lgsm-job-pulse\" aria-hidden=\"true\"></span>";
     print &html_escape($text{'job_running'});
 }
-print " — $action_label_e</p>\n";
+print " - $action_label_e</p>\n";
 print $job_hint_html if $job_hint_html ne '';
 
 unless ($job_done) {

@@ -583,4 +583,12 @@ unset WEBCORE_LC_ALIVE_PID WEBCORE_LC_READY_REGEX WEBCORE_LC_READY_SECS \
     WEBCORE_LC_START_PHASE_0 WEBCORE_LC_START_PHASE_1
 unset -f lgsm_is_started 2>/dev/null || true
 
+# TS3-style fatal console line after a failed start
+mkdir -p "$TMP/ts3/log/console" "$TMP/ts3/serverfiles/logs"
+printf '%s\n' 'CRITICAL|ServerLibPriv|Server() unable to initialize database' \
+    >"$TMP/ts3/log/console/ts3server-console.log"
+fatal="$(lgsm_console_fatal_line "$TMP/ts3" ts3server)"
+echo "$fatal" | grep -q 'unable to initialize database' \
+    || { echo "fail: expected TS3 fatal console line: $fatal"; exit 1; }
+
 echo "ok test_lgsm_control.sh"

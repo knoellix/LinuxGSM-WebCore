@@ -42,6 +42,13 @@ trap on_exit EXIT
 
 echo "=== LGSM setup started ==="
 echo "linuxgsm shortname=$LGSM_SHORT expected_script=$VERIFY_SCRIPT"
+
+if [ -x "$SERVER_DIR/$VERIFY_SCRIPT" ]; then
+    echo "=== LGSM script already present ($VERIFY_SCRIPT) - skip download ==="
+    set_final_status "ok"
+    exit 0
+fi
+
 echo "=== Downloading LinuxGSM ==="
 if ! (
     cd "$SERVER_DIR" &&

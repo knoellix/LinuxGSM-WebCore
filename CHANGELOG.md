@@ -7,13 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-19
+
 ### Added
 
+- **Firewall port picker:** Manage opens/closes selected ports via checkboxes under the Port-öffnen control; definitions come from `firewall_ports` (TS3: voice, file transfer, ServerQuery raw/SSH/HTTP/HTTPS) and game-config values; tooltip asks to save ports in settings first
 - **Player status (Manage status line):** modular admin query via `player_query` meta in `games_meta.json` — RCON or REST command + parser per game; polls every 60 s while Manage is open and the tab is visible; shows `N/M` when max players is known from config, otherwise `N`; waits until runtime is online (not starting); MC (all variants), Project Zomboid, Palworld; `RCON fehlt` + generic tooltip when config is not ready; Windrose documents no supported query path yet in meta (`player_query_note`)
 - **Auto-Update + restart (Project Zomboid v1):** Manage → Upgrades — poll game build and/or Workshop on an interval; with 0 players restart immediately, with players warn at T−15/10/5/1/0 then hard restart (stop → optional LGSM update → start); per-instance cron + state; Steam Web API key required for Workshop checks
 
 ### Changed
 
+- TeamSpeak 3 (`ts3server`) is in `games_meta.json` with `serverfiles/ts3server.ini` port fields so Manage no longer treats LGSM `port=9191` as the only firewall port
 - Workshop installed list: paginated like MC mods (50 per page, Prev/Next); lazy `poll_inventory` loads one page
 - **Workshop UX:** Item An/Aus removed — Abonnieren + Löschen (deabonnieren); per Mod-ID an/aus remains; subscribe auto-enables at most one matching Mod ID (name/`[B42.xx]` fallback when `mod.info` has no require); non-version `require` strings show **unbekannt**, not unpassend
 - Start/Stop/Restart: shared lifecycle — sliding log stall (warn/fail), meta start/stop phases, stop save-grace, restart offline hard-gate; Windrose ready = GenlandiaMulty; Palworld ready = Running Palworld dedicated server on; MC ready/stall scaled by enabled mod count; workshop games (PZ) scale by WorkshopItems + no stall-fail during workshop download phase
@@ -23,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TeamSpeak config editor: tab and field labels name the server settings, the notice points at `ts3server.ini`, and the Project Zomboid world-settings tab is no longer derived from every `.ini` path
+- TeamSpeak voice port: Quick-Fix writes `default_voice_port` into `ts3server.ini`, and Start/Restart copies that value into sqlite `servers.server_port` so the listener matches the saved port (ini alone left the virtual server on 9987)
+- nologin game users get `loginctl enable-linger` at provision and again at job dispatch, so systemd does not tear down the user session and stop TeamSpeak with an accounting error
+- Manage instance lookup no longer runs LGSM `details` on every poll; a down TeamSpeak session had spawned hundreds of `./ts3server details` trees, stalled Start, and made Live-Log fail with Cloudflare 525
+- Start fails immediately when the game console already shows CRITICAL (e.g. TS3 MariaDB host `y`) instead of waiting on repeated status probes
+- TeamSpeak `serverfiles/logs` is no longer treated as a Minecraft log directory
+- Setup/wizard under Authentic Theme: soft-async JSON only when `async=1` (Theme XHR was treated as Start/Stop fetch, so `provision_deps`/`setup_lgsm` returned raw job JSON, lost the theme, left the instance `fresh`, and a follow-up `manage.cgi` without `instance_id` showed „Ungültige Eingabe“)
+- Non-MC setup: if the LGSM script is already on disk, advance `fresh` → `lgsm_ready`; `setup_lgsm` skips download when the script exists (avoids `ts3server-2`)
 - Start/Stop/Restart soft actions: bind JS once + global busy/disable buttons; flock per instance before launch; async `&error` returns JSON (stops “Ungültige Eingabe” HTML + multi-click stacking N jobs); page banner + live toast after xnavigation; Start while Stop runs shows a clear busy error
 - Player status `?`: failed RCON/REST cache TTL shortened to 10s so post-boot queries recover without waiting a full minute
 - PZ RCON player query: use 32-bit `i<` + `sysread`/`syswrite` for Source RCON (fixes false `auth_failed` while `rcon`/Python AUTH worked); tooltip appends err code

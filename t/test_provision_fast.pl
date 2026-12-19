@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 use strict;
 use warnings;
-use Test::More tests => 8;
+use Test::More tests => 9;
 use File::Temp qw(tempdir);
 use FindBin qw($Bin);
 
@@ -84,3 +84,5 @@ my $mkdir_cmd = grep { /mkdir.*testserver/ } @cmds;
 
 ok($user_cmd,  'provision_fast calls useradd for new user');
 ok($mkdir_cmd, 'provision_fast creates server directory');
+ok(scalar(grep { /loginctl enable-linger gs_new/ } @cmds),
+    'provision_fast enables linger for the nologin game user');

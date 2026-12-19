@@ -10,8 +10,8 @@ alwaysApply: false
 
 - **User-native workers (target model)**: build the launch command with
   `user_worker_launch_cmd(unix_user=>…, module_root=>…, worker=>…, args=>[…], env=>{…})`
-  from `jobs.pl`. It emits `setsid nohup su -s /bin/bash -c '<env> exec bash <worker> <args>' <user> &`
-  — the single `su` is the privilege *drop*, no per-op internal `su`.
+  from `jobs.pl`. It emits `loginctl enable-linger <user>; setsid nohup su -s /bin/bash -c '<env> exec bash <worker> <args>' <user> &`
+  — linger keeps the nologin user manager alive; the single `su` is the privilege *drop*, no per-op internal `su`.
 - Legacy root workers (only where root is truly required, e.g. apt): `MODULE_ROOT='$module_root' setsid nohup bash '$worker' ... &`
 - Always pass `MODULE_ROOT`; workers derive script paths from it.
 - Verify launch: `job_dispatch_verified($job_id)` after dispatch; on failure `job_mark_launch_failed`.

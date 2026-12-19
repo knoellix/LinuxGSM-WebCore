@@ -61,6 +61,35 @@ sub _resolve_meta_key {
     return $script_name;
 }
 
+# Firewall port definitions for a game.
+# Prefer explicit firewall_ports (proto/source/optional). Otherwise every
+# port-typed LGSM field, opened as tcp+udp like the legacy Manage button.
+# Returns a list of hashrefs.
+sub get_firewall_port_defs {
+    my ($script_name) = @_;
+    my %meta = load_games_meta();
+    my $key   = _resolve_meta_key($script_name);
+    my $entry = $meta{$key};
+    if (ref($entry) eq 'HASH' && ref($entry->{'firewall_ports'}) eq 'ARRAY'
+        && @{ $entry->{'firewall_ports'} }) {
+        return @{ $entry->{'firewall_ports'} };
+    }
+    my @out;
+    for my $f (get_game_fields($script_name)) {
+        next unless ($f->{'type'} // '') eq 'port';
+        push @out, {
+            key      => $f->{'key'},
+            source   => 'lgsm',
+            proto    => 'both',
+            optional => 0,
+            default  => $f->{'default'},
+            label_de => $f->{'label_de'},
+            label_en => $f->{'label_en'},
+        };
+    }
+    return @out;
+}
+
 # Return array of field-definition hashes for the given script name.
 # Each hash: { key, type, label_de, label_en, default }
 # Returns empty list for unknown scripts.
@@ -151,11 +180,23 @@ sub get_game_sandbox_path {
     my $entry = $meta{$key} or return '';
     my $p = $entry->{'game_sandbox_path'} // '';
     return $p if $p =~ /\S/;
-    # Derive from game_config_path: foo.ini → foo_SandboxVars.lua
+    # SandboxVars exist only for Project Zomboid. Other .ini configs
+    # (TeamSpeak, Palworld, ...) must not grow a world-settings tab.
     my $ini = $entry->{'game_config_path'} // '';
-    return '' unless $ini =~ /\.ini\z/i;
+    return '' unless $ini =~ m{(?:^|/)Zomboid/Server/[^/]+\.ini\z}i;
     (my $derived = $ini) =~ s/\.ini\z/_SandboxVars.lua/i;
     return $derived;
+}
+
+# Optional UI notice for the game-config tab.
+sub get_game_config_notice {
+    my ($script_name, $lang) = @_;
+    my %meta = load_games_meta();
+    my $key = _resolve_meta_key($script_name);
+    my $entry = $meta{$key} or return '';
+    $lang = ($lang // '') eq 'de' ? 'de' : 'en';
+    my $k = "game_config_notice_$lang";
+    return $entry->{$k} // '';
 }
 
 sub get_game_sandbox_label {

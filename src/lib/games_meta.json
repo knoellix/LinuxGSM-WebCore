@@ -443,5 +443,67 @@
         "en": "LGSM display name only. World/INI follow -servername (default: pzserver)."
       }
     }
+  },
+  "ts3server": {
+    "name": "TeamSpeak 3",
+    "variants": ["ts3"],
+    "steam_required": false,
+    "live_log_path": "log/console/ts3server-console.log",
+    "game_config_path": "serverfiles/ts3server.ini",
+    "game_config_format": "properties",
+    "game_config_label_de": "Servereinstellungen",
+    "game_config_label_en": "Server settings",
+    "game_config_notice_de": "Hier bearbeitest du ts3server.ini: Ports, ServerQuery, Datenbank und Logs.",
+    "game_config_notice_en": "Edit ts3server.ini here: ports, ServerQuery, database, and logs.",
+    "game_config_fields": [
+      {"key": "machine_id",               "type": "text", "label_de": "Maschinen-ID",              "label_en": "Machine ID"},
+      {"key": "default_voice_port",       "type": "port", "label_de": "Voice-Port",                "label_en": "Voice port"},
+      {"key": "voice_ip",                 "type": "text", "label_de": "Voice-IP",                  "label_en": "Voice IP"},
+      {"key": "licensepath",              "type": "text", "label_de": "Lizenzpfad",                "label_en": "License path"},
+      {"key": "filetransfer_port",        "type": "port", "label_de": "Dateitransfer-Port",        "label_en": "File transfer port"},
+      {"key": "filetransfer_ip",          "type": "text", "label_de": "Dateitransfer-IP",          "label_en": "File transfer IP"},
+      {"key": "query_port",               "type": "port", "label_de": "ServerQuery Raw",           "label_en": "ServerQuery raw"},
+      {"key": "query_ip",                 "type": "text", "label_de": "ServerQuery-IP",            "label_en": "ServerQuery IP"},
+      {"key": "query_ip_allowlist",       "type": "text", "label_de": "Query-Allowlist",           "label_en": "Query allowlist"},
+      {"key": "query_ip_denylist",        "type": "text", "label_de": "Query-Denylist",            "label_en": "Query denylist"},
+      {"key": "dbplugin",                 "type": "text", "label_de": "Datenbank-Plugin",          "label_en": "Database plugin"},
+      {"key": "dbpluginparameter",        "type": "text", "label_de": "Datenbank-Parameter",       "label_en": "Database parameter"},
+      {"key": "dbsqlpath",                "type": "text", "label_de": "SQL-Pfad",                  "label_en": "SQL path"},
+      {"key": "dbsqlcreatepath",          "type": "text", "label_de": "SQL-Create-Pfad",           "label_en": "SQL create path"},
+      {"key": "dbconnections",            "type": "int",  "label_de": "DB-Verbindungen",           "label_en": "DB connections"},
+      {"key": "logpath",                  "type": "text", "label_de": "Log-Pfad",                  "label_en": "Log path"},
+      {"key": "logquerycommands",         "type": "text", "label_de": "Query-Befehle loggen",      "label_en": "Log query commands"},
+      {"key": "dbclientkeepdays",         "type": "int",  "label_de": "Clients behalten (Tage)",   "label_en": "Keep clients (days)"},
+      {"key": "logappend",                "type": "text", "label_de": "Log anhängen",              "label_en": "Append log"},
+      {"key": "query_skipbruteforcecheck","type": "text", "label_de": "Query-Bruteforce-Schutz aus","label_en": "Skip query brute-force check"},
+      {"key": "query_buffer_mb",          "type": "int",  "label_de": "Query-Puffer (MB)",         "label_en": "Query buffer (MB)"},
+      {"key": "http_proxy",               "type": "text", "label_de": "HTTP-Proxy",                "label_en": "HTTP proxy"},
+      {"key": "license_accepted",         "type": "text", "label_de": "Lizenz akzeptiert",         "label_en": "License accepted"},
+      {"key": "serverquerydocs_path",     "type": "text", "label_de": "ServerQuery-Doku-Pfad",     "label_en": "ServerQuery docs path"},
+      {"key": "query_ssh_ip",             "type": "text", "label_de": "ServerQuery-SSH-IP",        "label_en": "ServerQuery SSH IP"},
+      {"key": "query_ssh_port",           "type": "port", "label_de": "ServerQuery SSH",           "label_en": "ServerQuery SSH"},
+      {"key": "query_protocols",          "type": "text", "label_de": "Query-Protokolle",          "label_en": "Query protocols"},
+      {"key": "query_ssh_rsa_host_key",   "type": "text", "label_de": "SSH-Hostschlüssel",         "label_en": "SSH host key"},
+      {"key": "query_timeout",            "type": "int",  "label_de": "Query-Timeout",             "label_en": "Query timeout"},
+      {"key": "query_http_ip",            "type": "text", "label_de": "ServerQuery-HTTP-IP",       "label_en": "ServerQuery HTTP IP"},
+      {"key": "query_http_port",          "type": "port", "label_de": "ServerQuery HTTP",          "label_en": "ServerQuery HTTP"},
+      {"key": "query_https_ip",           "type": "text", "label_de": "ServerQuery-HTTPS-IP",      "label_en": "ServerQuery HTTPS IP"},
+      {"key": "query_https_port",         "type": "port", "label_de": "ServerQuery HTTPS",         "label_en": "ServerQuery HTTPS"},
+      {"key": "query_pool_size",          "type": "int",  "label_de": "Query-Poolgröße",           "label_en": "Query pool size"},
+      {"key": "mmdbpath",                 "type": "text", "label_de": "GeoIP-Datenbank",           "label_en": "GeoIP database"},
+      {"key": "logquerytiminginterval",   "type": "int",  "label_de": "Query-Timing-Intervall",    "label_en": "Query timing interval"}
+    ],
+    "firewall_ports": [
+      {"key": "default_voice_port", "source": "game_config", "proto": "udp", "optional": 0, "default": "9987",  "label_de": "Voice", "label_en": "Voice"},
+      {"key": "filetransfer_port",  "source": "game_config", "proto": "tcp", "optional": 0, "default": "30033", "label_de": "Dateitransfer", "label_en": "File transfer"},
+      {"key": "query_port",         "source": "game_config", "proto": "tcp", "optional": 1, "default": "10011", "label_de": "ServerQuery Raw", "label_en": "ServerQuery raw"},
+      {"key": "query_ssh_port",     "source": "game_config", "proto": "tcp", "optional": 1, "default": "10022", "label_de": "ServerQuery SSH", "label_en": "ServerQuery SSH"},
+      {"key": "query_http_port",    "source": "game_config", "proto": "tcp", "optional": 1, "default": "10080", "label_de": "ServerQuery HTTP", "label_en": "ServerQuery HTTP"},
+      {"key": "query_https_port",   "source": "game_config", "proto": "tcp", "optional": 1, "default": "10443", "label_de": "ServerQuery HTTPS", "label_en": "ServerQuery HTTPS"}
+    ],
+    "fields": [
+      {"key": "port",     "type": "port", "label_de": "Voice-Port",   "label_en": "Voice port",    "default": "9987"},
+      {"key": "gamename", "type": "text", "label_de": "Instanzname",  "label_en": "Instance name", "default": "TeamSpeak 3"}
+    ]
   }
 }
