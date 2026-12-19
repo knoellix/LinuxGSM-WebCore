@@ -39,7 +39,7 @@ jobs:
             sudo bash <(curl -sL https://github.com/knoellix/LinuxGSM-WebCore/releases/latest/download/install.sh)
             ```
 
-            Voraussetzung: [Webmin](https://webmin.com/install/) muss installiert sein.
+            Requires [Webmin](https://webmin.com/install/) to be installed.
           files: |
             dist/linuxgsm-webcore-*.wbm
             dist/install.sh

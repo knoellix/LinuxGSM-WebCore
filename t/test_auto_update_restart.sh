@@ -203,13 +203,21 @@ reason=Workshop-Update
 msg_now=Now — {reason}
 EOF
 
+# CI checkouts are 0644. Launch must work without the executable bit.
+CI_MODULE="$TMP/ci-module"
+mkdir -p "$CI_MODULE"
+cp -a "$MODULE_ROOT/scripts" "$MODULE_ROOT/lib" "$CI_MODULE/"
+chmod 644 "$CI_MODULE/scripts/auto_update_restart_user.sh"
+[[ ! -x "$CI_MODULE/scripts/auto_update_restart_user.sh" ]] \
+    || { echo "launcher: fixture worker is still executable"; exit 1; }
+
 JID="$(
-    perl -I"$MODULE_ROOT/lib" -e '
+    perl -I"$CI_MODULE/lib" -e '
         require "auto_update.pl";
         my $jid = auto_update_launch_restart_job(@ARGV);
         die "empty job id\n" if $jid eq "";
         print "$jid\n";
-    ' "pz_test" "$SERVER_DIR" "pzserver" "$GAME_USER" "$MODULE_ROOT"
+    ' "pz_test" "$SERVER_DIR" "pzserver" "$GAME_USER" "$CI_MODULE"
 )"
 [[ "$JID" =~ ^[0-9a-f]{16}$ ]] || { echo "launcher: bad job id '$JID'"; exit 1; }
 [[ -d "$JOBS_HOME/jobs/$JID" ]] || { echo "launcher: job dir missing"; exit 1; }

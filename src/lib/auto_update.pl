@@ -484,7 +484,8 @@ sub auto_update_launch_restart_job {
     return '' if $script_base eq '';
 
     my $worker = "$module_root/scripts/auto_update_restart_user.sh";
-    return '' unless -f $worker && -x $worker;
+    # Git and CI checkouts store workers as 0644. The launcher runs them with bash.
+    return '' unless -f $worker && -r $worker;
 
     my $raw;
     open(my $rf, '<', '/dev/urandom') or return '';

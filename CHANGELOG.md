@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Auto-update restart launch no longer requires the worker script to be executable; Git and CI store it as 0644 and the job is started with bash
+- GitHub release notes and `install.sh` messages are English
 - TeamSpeak config editor: tab and field labels name the server settings, the notice points at `ts3server.ini`, and the Project Zomboid world-settings tab is no longer derived from every `.ini` path
 - TeamSpeak voice port: Quick-Fix writes `default_voice_port` into `ts3server.ini`, and Start/Restart copies that value into sqlite `servers.server_port` so the listener matches the saved port (ini alone left the virtual server on 9987)
 - nologin game users get `loginctl enable-linger` at provision and again at job dispatch, so systemd does not tear down the user session and stop TeamSpeak with an accounting error
